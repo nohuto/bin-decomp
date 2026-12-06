@@ -23,10 +23,10 @@ fn options_belong_to_their_subcommand() {
     rejects("download --idat x");
     rejects("download --globals");
     rejects("globals --globals");
-    rejects("types --tils");
+    rejects("decompile --tils x.til");
+    rejects("types --pdbripper x");
     rejects("til --only ntoskrnl.exe");
     rejects("til --releases 25H2");
-    rejects("decompile --pdbripper x");
     rejects("decompile ntoskrnl.exe");
 }
 
@@ -43,24 +43,14 @@ fn lists_split_at_commas() {
 }
 
 #[test]
-fn tils_default_to_phnt_and_can_be_emptied() {
-    let Ok(Command::Globals(ida)) = parse("globals") else {
-        panic!("globals did not parse");
-    };
-    assert_eq!(ida.tils.len(), 1);
-    assert!(ida.tils[0].ends_with("phnt64_win11.til"));
-
-    let Ok(Command::Globals(ida)) = parse("globals --tils") else {
-        panic!("globals --tils did not parse");
-    };
-    assert_eq!(ida.tils, Vec::<PathBuf>::new());
-
-    let Ok(Command::Decompile(decompile)) = parse("decompile --globals --tils a.til b.til") else {
+fn defaults_hold_no_user_paths() {
+    let Ok(Command::Decompile(decompile)) = parse("decompile --globals") else {
         panic!("decompile did not parse");
     };
     assert!(decompile.globals);
-    assert_eq!(
-        decompile.ida.tils,
-        [PathBuf::from("a.til"), PathBuf::from("b.til")]
-    );
+    assert_eq!(decompile.ida.fetch.output_root, PathBuf::from("."));
+    let Ok(Command::Til(til)) = parse("til") else {
+        panic!("til did not parse");
+    };
+    assert_eq!(til.output_root, PathBuf::from("."));
 }

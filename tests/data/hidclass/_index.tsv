@@ -1,0 +1,7 @@
+name	rva	section	file
+HIDSM_SurpriseRemoved	0x3CC0	.text	HIDSM_SurpriseRemoved.c
+WPP_RECORDER_SF_qd	0xC4C0	.text	WPP_RECORDER_SF_qd_8b72e1663b61eba2.c
+WPP_RECORDER_SF_qD	0x1CD80	.text	WPP_RECORDER_SF_qD_4c56f680ecec52a4.c
+WPP_RECORDER_SF_qc	0x211F0	.text	WPP_RECORDER_SF_qc.c
+DerefDriverExt	0x342C8	PAGE	DerefDriverExt.c
+HidpDriverUnload	0x3A670	PAGE	HidpDriverUnload.c

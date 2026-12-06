@@ -1,0 +1,72 @@
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum Record {
+    Function(Function),
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Function {
+    pub(crate) name: String,
+    pub(crate) demangled: Option<String>,
+    pub(crate) rva: u64,
+    pub(crate) section: String,
+    pub(crate) callers: Vec<String>,
+    pub(crate) callees: Vec<String>,
+    pub(crate) body: Body,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Body {
+    Pseudocode(String),
+    Failure {
+        reason: String,
+        disassembly: Vec<String>,
+    },
+}
+
+pub(crate) fn read(path: &Path) -> Result<Vec<Record>> {
+    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    BufReader::new(file)
+        .lines()
+        .enumerate()
+        .map(|(index, line)| {
+            let line = line.with_context(|| format!("reading {}", path.display()))?;
+            serde_json::from_str(&line)
+                .with_context(|| format!("{} line {}", path.display(), index + 1))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Body, Record};
+
+    #[test]
+    fn records_from_the_script() {
+        let lines = [
+            r#"{"kind": "function", "name": "?ReadEntries@SC_GPT@@QEAAJXZ", "demangled": "SC_GPT::ReadEntries", "rva": 4096, "section": ".text", "callers": [], "callees": ["memset"], "body": {"pseudocode": "void f()\n{\n}\n"}}"#,
+            r#"{"kind": "function", "name": "WPP_RECORDER_SF_", "demangled": null, "rva": 8192, "section": "PAGE", "callers": ["a"], "callees": [], "body": {"failure": {"reason": "call analysis failed", "disassembly": ["ret"]}}}"#,
+        ];
+        let records: Vec<Record> = lines
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let [Record::Function(first), Record::Function(second)] = &records[..] else {
+            panic!("two function records expected");
+        };
+        assert_eq!(first.demangled.as_deref(), Some("SC_GPT::ReadEntries"));
+        assert!(matches!(&first.body, Body::Pseudocode(text) if text.starts_with("void f()")));
+        assert!(
+            matches!(&second.body, Body::Failure { reason, .. } if reason == "call analysis failed")
+        );
+        assert_eq!(second.rva, 8192);
+    }
+}
