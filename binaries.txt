@@ -1,4 +1,3 @@
-wdboot.sys
 tcpip.sys
 ntfs.sys
 pci.sys
