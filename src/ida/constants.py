@@ -29,8 +29,10 @@ CALLS = [
 ]
 MEMBERS = {("OBJECT_ATTRIBUTES", "Attributes"): "OBJ_ATTR"}
 
+
 def apply(cfunc: ida_hexrays.cfunc_t) -> None:
     Formats(cfunc).apply_to(cfunc.body, None)
+
 
 @cache
 def enum(name: str) -> tuple[bool, frozenset[int]]:
@@ -39,6 +41,7 @@ def enum(name: str) -> tuple[bool, frozenset[int]]:
     if not tif.get_named_type(None, name) or not tif.get_enum_details(details):
         return False, frozenset()
     return details.is_bf(), frozenset(member.value & 0xFFFFFFFF for member in details)
+
 
 def fits(name: str, value: int) -> bool:
     bitmask, values = enum(name)
@@ -50,19 +53,23 @@ def fits(name: str, value: int) -> bool:
         value &= ~bit
     return value == 0
 
+
 def is_status(tif: ida_typeinf.tinfo_t) -> bool:
     return tif.get_type_name() == "NTSTATUS"
+
 
 def strip_casts(expr: ida_hexrays.cexpr_t) -> ida_hexrays.cexpr_t:
     while expr.op == ida_hexrays.cot_cast:
         expr = expr.x
     return expr
 
+
 def fix(number: ida_hexrays.cnumber_t, flags: int, type_name: str = "") -> None:
     number.nf.flags = flags
     if type_name:
         number.nf.type_name = type_name
     number.nf.props = chr(ord(number.nf.props or "\0") | ida_hexrays.NF_FIXED)
+
 
 def printable(value: int) -> bool:
     return all(0x20 <= (value >> shift) & 0xFF < 0x7F for shift in (0, 8, 16, 24))

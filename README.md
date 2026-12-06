@@ -21,4 +21,4 @@ cargo build --release
 
 - [pseudocode](https://github.com/nohuto/decompiled-pseudocode)
 - [type-layouts](https://github.com/nohuto/type-layouts)
-- [globals](https://github.com/nohuto/globalss)
+- [globals](https://github.com/nohuto/globals)

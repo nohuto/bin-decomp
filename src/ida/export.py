@@ -41,6 +41,7 @@ PRINTER = (
 
 type Record = dict[str, object]
 
+
 def main() -> None:
     ida_kernwin.msg(f"bin-decomp: {type_setup.run()}\n")
     if not ida_hexrays.init_hexrays_plugin():
@@ -81,6 +82,7 @@ def main() -> None:
         f"{retried - failed} recovered by the retry, {exported} globals\n"
     )
 
+
 def global_records(base: int) -> Iterator[Record]:
     for ea, name in idautils.Names():
         segment = ida_segment.getseg(ea)
@@ -97,6 +99,7 @@ def global_records(base: int) -> Iterator[Record]:
         ):
             continue
         yield global_record(ea, name, base, segment)
+
 
 def global_record(
     ea: int, name: str, base: int, segment: ida_segment.segment_t
@@ -142,6 +145,7 @@ def identifier(name: str) -> str:
     text = re.sub(r"\W", "_", name, flags=re.ASCII)
     return f"_{text}" if text[:1].isdigit() else text
 
+
 def file_backed(ea: int, size: int) -> tuple[int | None, int]:
     # bytes past the raw section data, like .bss, exist only in memory
     offset = ida_loader.get_fileregion_offset(ea)
@@ -159,6 +163,7 @@ def file_backed(ea: int, size: int) -> tuple[int | None, int]:
         else:
             high = middle - 1
     return offset, low
+
 
 if __name__ == "__main__":
     code = 0

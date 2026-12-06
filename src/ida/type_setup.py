@@ -14,6 +14,7 @@ SHARED_USER_DATA = {"kernel": 0xFFFFF78000000000, "user": 0x7FFE0000}[
     os.environ["BIN_DECOMP_MODE"]
 ]
 
+
 def run() -> str:
     load_tils()
     pdb_names = dict(idautils.Names())
@@ -27,6 +28,7 @@ def run() -> str:
         f"WPP_GLOBAL_Control typed {wpp}"
     )
 
+
 def load_tils() -> None:
     for path in TILS:
         result = ida_typeinf.add_til(
@@ -34,6 +36,7 @@ def load_tils() -> None:
         )
         if result not in (ida_typeinf.ADDTIL_OK, ida_typeinf.ADDTIL_COMP):
             raise RuntimeError(f"cannot load {path}, add_til returned {result}")
+
 
 def restore_names(names: dict[int, str]) -> int:
     covered: dict[int, list[tuple[int, str]]] = {}
@@ -53,6 +56,7 @@ def restore_names(names: dict[int, str]) -> int:
                 ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK
             )
     return restored
+
 
 def shared_user_data() -> int:
     segment = ida_segment.segment_t()
@@ -80,6 +84,7 @@ def shared_user_data() -> int:
     ):
         raise RuntimeError(f"cannot type SharedUserData as {name}")
     return tif.get_size()
+
 
 def type_wpp_control() -> bool:
     ea = ida_name.get_name_ea(idc.BADADDR, "WPP_GLOBAL_Control")

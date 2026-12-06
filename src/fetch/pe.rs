@@ -101,27 +101,30 @@ fn fixed_file_version(data: &[u8]) -> Option<Version> {
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
-    let header = data
-        .windows(key.len())
-        .position(|window| window == key)?
-        .checked_sub(6)?;
-    // fixed file info follows the key, padded to 4 bytes from the header start
-    let info = header + (6 + key.len()).next_multiple_of(4);
-    let word = |offset: usize| {
-        let bytes = data.get(info + offset..info + offset + 4)?;
-        Some(u32::from_le_bytes(bytes.try_into().ok()?))
-    };
-    if word(0)? != 0xFEEF_04BD {
-        return None;
-    }
-    let (high, low) = (word(8)?, word(12)?);
-    let half = |value: u32, shift: u32| u16::try_from(value >> shift & 0xFFFF).ok();
-    Some(Version([
-        half(high, 16)?,
-        half(high, 0)?,
-        half(low, 16)?,
-        half(low, 0)?,
-    ]))
+    // key can also be in plain data before the resource, shell32 e.g. has it
+    data.windows(key.len())
+        .enumerate()
+        .filter(|(_, window)| *window == key)
+        .find_map(|(position, _)| {
+            let header = position.checked_sub(6)?;
+            // fixed file info follows the key, padded to 4 bytes from the header start
+            let info = header + (6 + key.len()).next_multiple_of(4);
+            let word = |offset: usize| {
+                let bytes = data.get(info + offset..info + offset + 4)?;
+                Some(u32::from_le_bytes(bytes.try_into().ok()?))
+            };
+            if word(0)? != 0xFEEF_04BD {
+                return None;
+            }
+            let (high, low) = (word(8)?, word(12)?);
+            let half = |value: u32, shift: u32| u16::try_from(value >> shift & 0xFFFF).ok();
+            Some(Version([
+                half(high, 16)?,
+                half(high, 0)?,
+                half(low, 16)?,
+                half(low, 0)?,
+            ]))
+        })
 }
 
 #[cfg(test)]
@@ -164,6 +167,16 @@ mod tests {
         let version = fixed_file_version(&data).map(|version| version.to_string());
         assert_eq!(version.as_deref(), Some("10.0.26100.7003"));
         assert!(fixed_file_version(&data[..40]).is_none());
+        let mut stray = vec![0xCC; 8];
+        stray.extend(
+            "VS_VERSION_INFO\0"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        );
+        stray.extend([0xCC; 64]);
+        stray.extend(&data);
+        let version = fixed_file_version(&stray).map(|version| version.to_string());
+        assert_eq!(version.as_deref(), Some("10.0.26100.7003"));
     }
 
     #[test]

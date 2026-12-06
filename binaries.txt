@@ -14,7 +14,6 @@ winlogon.exe
 twinui.dll
 TabSvc.dll
 diagtrack.dll
-nvsvc64.dll
 nvlddmkm.sys
 csrss.exe
 cimwin32.dll

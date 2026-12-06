@@ -99,9 +99,9 @@ impl Index {
                 let info = entry.file_info.as_ref()?;
                 let released = updates.iter().filter_map(|update| update.released()).max();
                 let arch = match info.machine_type {
-                    Some(AMD64) => 2,
-                    None => 1,
-                    Some(_) => 0,
+                    Some(AMD64) => 1,
+                    None => 0,
+                    Some(_) => return None,
                 };
                 let version = info.version.as_deref().and_then(Version::parse);
                 let signed = info
@@ -184,6 +184,10 @@ mod tests {
         "dd44": {
             "fileInfo": {"machineType": 34404, "timestamp": 4, "size": 10000, "lastSectionPointerToRawData": 9000, "lastSectionVirtualAddress": 12288},
             "windowsVersions": {"11-24H2": {"KB4": {"updateInfo": {"releaseDate": "2024-10-01"}}}, "builds": {}}
+        },
+        "ee55": {
+            "fileInfo": {"timestamp": 5, "virtualSize": 8192, "version": "10.0.22621.2000"},
+            "windowsVersions": {"11-23H2": {"KB5": {"updateInfo": {"releaseDate": "2024-04-09"}}}}
         }
     }"#;
 
@@ -210,7 +214,7 @@ mod tests {
 
     #[test]
     fn x64_first_then_newest_version() {
-        check_candidates("23H2", &["bb22", "aa11", "cc33"]);
+        check_candidates("23H2", &["bb22", "aa11", "ee55"]);
         check_candidates("10-22H2", &["aa11"]);
         check_candidates("25H2", &[]);
     }

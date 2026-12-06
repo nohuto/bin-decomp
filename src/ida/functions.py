@@ -17,6 +17,7 @@ AUTO_NAME = re.compile(
     r"|jpt|def|nullsub|j_sub|LABEL)_[0-9A-Fa-f]+\b"
 )
 
+
 def relations(eas: list[int]) -> tuple[dict[int, set[int]], dict[int, set[int]]]:
     callers: dict[int, set[int]] = {ea: set() for ea in eas}
     callees: dict[int, set[int]] = {ea: set() for ea in eas}
@@ -34,6 +35,7 @@ def relations(eas: list[int]) -> tuple[dict[int, set[int]], dict[int, set[int]]]
                 callers[ea].add(caller.start_ea)
     return callers, callees
 
+
 def bodies(callees: dict[int, set[int]]) -> Iterator[tuple[int, Body, bool]]:
     failures = []
     for ea in postorder(callees):
@@ -45,6 +47,7 @@ def bodies(callees: dict[int, set[int]]) -> Iterator[tuple[int, Body, bool]]:
     ida_hexrays.clear_cached_cfuncs()
     for ea in failures:
         yield ea, body(ea), True
+
 
 def postorder(callees: dict[int, set[int]]) -> list[int]:
     seen: set[int] = set()
@@ -65,6 +68,7 @@ def postorder(callees: dict[int, set[int]]) -> list[int]:
                 stack.append((callee, iter(sorted(callees[callee]))))
     return order
 
+
 def body(ea: int) -> Body:
     failure = ida_hexrays.hexrays_failure_t()
     try:
@@ -77,6 +81,7 @@ def body(ea: int) -> Body:
     text = str(cfunc)
     return {"pseudocode": text if text.endswith("\n") else text + "\n"}
 
+
 def instruction_hash(ea: int) -> str:
     lines = []
     for item in idautils.FuncItems(ea):
@@ -87,6 +92,7 @@ def instruction_hash(ea: int) -> str:
         text = ",".join(operand for operand in operands if operand)
         lines.append(f"{idc.print_insn_mnem(item)} {AUTO_NAME.sub(r'\1_', text)}")
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
+
 
 def disassembly(ea: int) -> list[str]:
     return [

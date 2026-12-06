@@ -14,7 +14,8 @@ use crate::output;
 use crate::output::summary::Row;
 
 const PDBRIPPER: &str = "pdbripper-2.03";
-const PDBRIPPER_URL: &str = "https://github.com/horsicq/PDBRipper/releases/download/2.03/pdbripper_win32_portable_2.03.zip";
+const PDBRIPPER_URL: &str =
+    "https://github.com/horsicq/PDBRipper/releases/download/2.03/pdbripper_win32_portable_2.03.zip";
 const PDBRIPPER_SHA256: &str = "c9fb57c9c762a391c7910fd27d8b9fa6b2e28acab6e85652c167bc25ef4916fb";
 
 pub(crate) fn run(fetch: &Fetch) -> Result<ExitCode> {

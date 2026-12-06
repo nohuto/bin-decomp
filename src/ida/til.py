@@ -16,11 +16,13 @@ AST = re.compile(r"kind=(\w+)\(\d+\) name=(\S*) type=(.*?)\(\d+\) sizeof=")
 DEFINE = re.compile(r"^\s*#\s*define\s+([A-Z_][A-Z0-9_]*)\s", re.MULTILINE)
 VALUES = "bin_decomp_values"
 
+
 class Enum(NamedTuple):
     bitmask: bool
     size: int
     names: str | tuple[str, ...]
     below: int = 1 << 64
+
 
 CONSTANTS = {
     "NTSTATUS_VALUES": Enum(False, 4, "STATUS_"),
@@ -195,6 +197,7 @@ SKIPPED = {
 }
 TYPEDEFS = {"POOL_FLAGS_VALUES": "POOL_FLAGS"}
 
+
 def declarator(kind: str, name: str) -> str:
     if "(*)" in kind:
         return kind.replace("(*)", f"(*{name})", 1)
@@ -202,6 +205,7 @@ def declarator(kind: str, name: str) -> str:
         bracket = kind.index("[")
         return f"{kind[:bracket].rstrip()} {name}{kind[bracket:]}"
     return f"{kind} {name}"
+
 
 def split_return(kind: str) -> tuple[str, str] | None:
     kind = re.sub(r"\s*__attribute__\(\(.*?\)\)", "", kind).strip()
@@ -214,6 +218,7 @@ def split_return(kind: str) -> tuple[str, str] | None:
         if depth == 0:
             return kind[:index].strip(), kind[index + 1 : -1]
     return None
+
 
 def logged_functions(start: int) -> dict[str, tuple[str, list[tuple[str, str]]]]:
     functions: dict[str, tuple[str, list[tuple[str, str]]]] = {}
@@ -235,6 +240,7 @@ def logged_functions(start: int) -> dict[str, tuple[str, list[tuple[str, str]]]]
                 current = None
     return functions
 
+
 def constant_names(headers: list[str]) -> dict[str, list[str]]:
     scanned: list[str] = []
     for path in headers:
@@ -248,6 +254,7 @@ def constant_names(headers: list[str]) -> dict[str, list[str]]:
         for enum, spec in CONSTANTS.items()
     }
 
+
 def with_values(source: str, names: dict[str, list[str]]) -> str:
     members = "".join(
         f"#ifdef {name}\n    {VALUES}_{name} = {name},\n#endif\n"
@@ -260,6 +267,7 @@ def with_values(source: str, names: dict[str, list[str]]) -> str:
             f"    {VALUES}_none,\n{members}}};\n"
         )
     return path
+
 
 def build_constants(til: ida_typeinf.til_t, names: dict[str, list[str]]) -> int:
     helper = ida_typeinf.tinfo_t()
@@ -297,6 +305,7 @@ def build_constants(til: ida_typeinf.til_t, names: dict[str, list[str]]) -> int:
         built += len(members)
     ida_typeinf.del_named_type(til, VALUES, ida_typeinf.NTF_TYPE)
     return built
+
 
 def build(name: str, source: str, argv: str, headers: list[str]) -> None:
     groups = constant_names(headers) if headers else None
@@ -340,11 +349,13 @@ def build(name: str, source: str, argv: str, headers: list[str]) -> None:
         f"{constants} constants, {errors} clang errors\n"
     )
 
+
 def main() -> None:
     ida_typeinf.set_compiler_id(ida_typeinf.COMP_MS)
     with open(BUILDS, encoding="utf-8") as builds:
         for entry in json.load(builds):
             build(entry["name"], entry["source"], entry["argv"], entry["headers"])
+
 
 if __name__ == "__main__":
     try:
