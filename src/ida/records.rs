@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum Record {
+enum Record {
     Function(Function),
     Global(Global),
 }
@@ -53,17 +53,19 @@ pub(crate) enum Body {
     },
 }
 
-pub(crate) fn read(path: &Path) -> Result<Vec<Record>> {
+pub(crate) fn read(path: &Path) -> Result<(Vec<Function>, Vec<Global>)> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    BufReader::new(file)
-        .lines()
-        .enumerate()
-        .map(|(index, line)| {
-            let line = line.with_context(|| format!("reading {}", path.display()))?;
-            serde_json::from_str(&line)
-                .with_context(|| format!("{} line {}", path.display(), index + 1))
-        })
-        .collect()
+    let (mut functions, mut globals) = (Vec::new(), Vec::new());
+    for (index, line) in BufReader::new(file).lines().enumerate() {
+        let line = line.with_context(|| format!("reading {}", path.display()))?;
+        match serde_json::from_str(&line)
+            .with_context(|| format!("{} line {}", path.display(), index + 1))?
+        {
+            Record::Function(function) => functions.push(function),
+            Record::Global(global) => globals.push(global),
+        }
+    }
+    Ok((functions, globals))
 }
 
 #[cfg(test)]

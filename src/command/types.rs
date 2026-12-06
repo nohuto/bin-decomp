@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -11,7 +10,6 @@ use crate::fetch::{self, Downloaded};
 use crate::jobs;
 use crate::layout::Layout;
 use crate::output;
-use crate::output::summary::Row;
 
 const PDBRIPPER: &str = "pdbripper-2.03";
 const PDBRIPPER_URL: &str =
@@ -20,23 +18,12 @@ const PDBRIPPER_SHA256: &str = "c9fb57c9c762a391c7910fd27d8b9fa6b2e28acab6e85652
 
 pub(crate) fn run(fetch: &Fetch) -> Result<ExitCode> {
     let layout = Layout::new(&fetch.output_root, SystemTime::now())?;
-    let ripper = pdbripper(&layout)?;
     let Some(fetched) = fetch::stage(fetch, &layout)? else {
         return Ok(ExitCode::SUCCESS);
     };
+    let ripper = pdbripper(&layout)?;
 
-    let mut rows = Vec::new();
-    let mut by_pdb: BTreeMap<PathBuf, Vec<(Row, Downloaded)>> = BTreeMap::new();
-    for (row, downloaded) in fetched {
-        match downloaded {
-            Some(downloaded) => by_pdb
-                .entry(downloaded.pdb.clone())
-                .or_default()
-                .push((row, downloaded)),
-            None => rows.push(row),
-        }
-    }
-    let groups: Vec<Vec<(Row, Downloaded)>> = by_pdb.into_values().collect();
+    let (mut rows, groups) = super::grouped(fetched, |downloaded| downloaded.pdb.clone());
     let written = jobs::run(&groups, fetch.download_workers, |group| {
         let started = Instant::now();
         let export = rip(&ripper, &layout, &group[0].1);

@@ -27,13 +27,12 @@ impl Layout {
         verified: bool,
     ) -> PathBuf {
         let version = version.map_or_else(|| "unknown".to_owned(), |version| version.to_string());
-        let short = sha256.get(..12).unwrap_or(sha256);
         let suffix = if verified { "" } else { "_unverified" };
         self.root
             .join("cache")
             .join("binaries")
             .join(file)
-            .join(format!("{version}_{short}{suffix}"))
+            .join(format!("{version}_{}{suffix}", short(sha256)))
             .join(file)
     }
 
@@ -54,10 +53,7 @@ impl Layout {
     }
 
     pub(crate) fn phnt(&self, commit: &str) -> PathBuf {
-        self.root
-            .join("cache")
-            .join("phnt")
-            .join(commit.get(..12).unwrap_or(commit))
+        self.root.join("cache").join("phnt").join(short(commit))
     }
 
     pub(crate) fn til_job(&self) -> PathBuf {
@@ -102,9 +98,14 @@ impl Layout {
     }
 
     pub(crate) fn job(&self, file: &str, sha256: &str) -> PathBuf {
-        let short = sha256.get(..12).unwrap_or(sha256);
-        self.run.join("jobs").join(format!("{file}_{short}"))
+        self.run
+            .join("jobs")
+            .join(format!("{file}_{}", short(sha256)))
     }
+}
+
+fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
 }
 
 fn stamp(time: SystemTime) -> String {

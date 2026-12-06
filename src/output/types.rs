@@ -14,10 +14,7 @@ struct Block {
 }
 
 pub(crate) fn write(folder: &Path, export: &str) -> Result<usize> {
-    if folder.exists() {
-        fs::remove_dir_all(folder).with_context(|| format!("clearing {}", folder.display()))?;
-    }
-    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    super::fresh(folder)?;
     let files = split(export);
     let stems = naming::stems(files.iter().map(|(name, _)| (name.as_str(), None)));
     for ((_, text), stem) in files.iter().zip(stems) {
@@ -151,7 +148,7 @@ fn by_value(line: &str) -> Option<&str> {
     if !tail.starts_with(char::is_whitespace) {
         return None;
     }
-    let (declarator, _) = tail.trim_start().split_once(";//")?;
+    let (declarator, _) = tail.trim_start().split_once(';')?;
     (!declarator.is_empty() && !declarator.contains('*')).then_some(name)
 }
 
@@ -229,6 +226,16 @@ struct _QUEUE// Size=0x8 (Id=91)
         );
         assert_eq!(by_value("    enum _MODE Mode;// Offset=0x0"), Some("_MODE"));
         assert_eq!(by_value("    struct MODE Mode;// Offset=0x0"), None);
+        assert_eq!(
+            by_value("    enum _HIDSM_STATE HidsmState;"),
+            Some("_HIDSM_STATE")
+        );
+        assert_eq!(
+            by_value("    struct _SCATTER_GATHER_ELEMENT Elements[0];"),
+            Some("_SCATTER_GATHER_ELEMENT")
+        );
+        assert_eq!(by_value("struct _A;"), None);
+        assert_eq!(by_value("struct _A// Size=0x8"), None);
     }
 
     #[test]

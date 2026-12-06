@@ -1,5 +1,4 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -9,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cli::{Decompile, Ida};
 use crate::fetch::{self, Downloaded, Mode};
-use crate::ida::records::Record;
+use crate::ida::records::{Function, Global};
 use crate::ida::{self, records};
 use crate::jobs;
 use crate::layout::Layout;
@@ -49,18 +48,8 @@ pub(crate) fn export(ida: &Ida, parts: Parts) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     };
 
-    let mut rows = Vec::new();
-    let mut by_hash: BTreeMap<String, Vec<(Row, Downloaded)>> = BTreeMap::new();
-    for (row, downloaded) in fetched {
-        match downloaded {
-            Some(downloaded) => {
-                let sha256 = downloaded.binary.sha256.clone();
-                by_hash.entry(sha256).or_default().push((row, downloaded));
-            }
-            None => rows.push(row),
-        }
-    }
-    let mut groups: Vec<Vec<(Row, Downloaded)>> = by_hash.into_values().collect();
+    let (mut rows, mut groups) =
+        super::grouped(fetched, |downloaded| downloaded.binary.sha256.clone());
     groups.sort_by_cached_key(|group| {
         Reverse(fs::metadata(&group[0].1.binary.path).map_or(0, |metadata| metadata.len()))
     });
@@ -87,9 +76,7 @@ impl<'a> Export<'a> {
                 missing.display()
             );
         }
-        if !ida.idat.is_file() {
-            bail!("{} does not exist, pass --idat", ida.idat.display());
-        }
+        ida::check(&ida.idat)?;
         Ok(Self {
             ida,
             layout,
@@ -111,7 +98,7 @@ impl<'a> Export<'a> {
             };
             Ok((records, image))
         });
-        let (records, image) = match read {
+        let ((functions, globals), image) = match read {
             Ok(read) => read,
             Err(error) => {
                 return group
@@ -121,14 +108,6 @@ impl<'a> Export<'a> {
             }
         };
         let seconds = started.elapsed().as_secs();
-        let mut functions = Vec::new();
-        let mut globals = Vec::new();
-        for record in records {
-            match record {
-                Record::Function(function) => functions.push(function),
-                Record::Global(global) => globals.push(global),
-            }
-        }
         group
             .iter()
             .map(|(row, downloaded)| {
@@ -137,7 +116,7 @@ impl<'a> Export<'a> {
                 if self.parts.functions() {
                     let folder = self.layout.pseudocode(release, file);
                     match output::pseudocode::write(&folder, &functions) {
-                        Ok(counts) => written = written.functions(counts.functions, counts.failed),
+                        Ok(failed) => written = written.functions(functions.len(), failed),
                         Err(error) => return row.clone().failed(format!("{error:#}")),
                     }
                 }
@@ -153,7 +132,7 @@ impl<'a> Export<'a> {
             .collect()
     }
 
-    fn records(&self, downloaded: &Downloaded) -> Result<Vec<Record>> {
+    fn records(&self, downloaded: &Downloaded) -> Result<(Vec<Function>, Vec<Global>)> {
         let [phnt, kernel, user] = &self.tils;
         let (mode, til) = match fetch::mode(&downloaded.binary.path)? {
             Mode::Kernel => ("kernel", kernel),
@@ -171,10 +150,7 @@ impl<'a> Export<'a> {
             idat: &self.ida.idat,
             input: ida::Input::Binary(&downloaded.binary.path),
             script: ida::EXPORT,
-            files: ida::EXPORT_MODULES
-                .iter()
-                .map(|&(name, text)| (name, text.to_owned()))
-                .collect(),
+            files: ida::EXPORT_MODULES.to_vec(),
             env: vec![
                 ("_NT_SYMBOL_PATH", (&self.symbol_path).into()),
                 ("BIN_DECOMP_RECORDS", folder.join("records.jsonl").into()),

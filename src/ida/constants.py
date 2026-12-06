@@ -15,7 +15,6 @@ FILE_PARAMETERS = {
     "Disposition": "FILE_DISPOSITION",
     "CreateOptions": "FILE_OPTIONS",
     "OpenOptions": "FILE_OPTIONS",
-    "Options": "FILE_OPTIONS",
 }
 CALLS = [
     (re.compile(r"^(Zw|Nt)(Open|Create)Key"), {"DesiredAccess": "ACC_KEY"}),

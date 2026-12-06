@@ -10,10 +10,7 @@ use crate::ida::records::Global;
 const BYTES_PER_LINE: usize = 12;
 
 pub(crate) fn write(folder: &Path, globals: &[Global], image: &[u8]) -> Result<()> {
-    if folder.exists() {
-        fs::remove_dir_all(folder).with_context(|| format!("clearing {}", folder.display()))?;
-    }
-    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    super::fresh(folder)?;
     let stems = naming::stems(
         globals
             .iter()
@@ -132,19 +129,14 @@ fn scalar_line(global: &Global, declaration: &str, data: &[u8]) -> Option<String
 // the published files printed floats with python repr, scientific below 1e-4 and from 1e16
 fn python_repr(value: f64) -> String {
     let sign = if value.is_sign_negative() { "-" } else { "" };
+    if value == 0.0 {
+        return format!("{sign}0.0");
+    }
     let scientific = format!("{:e}", value.abs());
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let digits = if digits.trim_matches('0').is_empty() {
-        "0".to_owned()
-    } else {
-        digits
-    };
     let point = exponent.parse::<i32>().unwrap_or(0) + 1;
     let count = i32::try_from(digits.len()).unwrap_or(i32::MAX);
-    if digits == "0" {
-        return format!("{sign}0.0");
-    }
     if !(-4 < point && point <= 16) {
         let (first, rest) = digits.split_at(1);
         let mantissa = if rest.is_empty() {

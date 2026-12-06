@@ -7,16 +7,8 @@ use anyhow::{Context, Result};
 use super::naming;
 use crate::ida::records::{Body, Function};
 
-pub(crate) struct Written {
-    pub(crate) functions: usize,
-    pub(crate) failed: usize,
-}
-
-pub(crate) fn write(folder: &Path, functions: &[Function]) -> Result<Written> {
-    if folder.exists() {
-        fs::remove_dir_all(folder).with_context(|| format!("clearing {}", folder.display()))?;
-    }
-    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+pub(crate) fn write(folder: &Path, functions: &[Function]) -> Result<usize> {
+    super::fresh(folder)?;
     let stems = naming::stems(
         functions
             .iter()
@@ -39,10 +31,7 @@ pub(crate) fn write(folder: &Path, functions: &[Function]) -> Result<Written> {
     }
     let path = folder.join("_index.tsv");
     fs::write(&path, index).with_context(|| format!("writing {}", path.display()))?;
-    Ok(Written {
-        functions: functions.len(),
-        failed,
-    })
+    Ok(failed)
 }
 
 fn text(function: &Function) -> String {
@@ -140,8 +129,10 @@ mod tests {
     fn real_stream_writes_the_expected_tree() {
         let (functions, _) = fixture::stream();
         let scratch = fixture::Scratch::new("pseudocode");
-        let written = write(&scratch.0, &functions).unwrap();
-        assert_eq!((written.functions, written.failed), (6, 3));
+        assert_eq!(
+            (functions.len(), write(&scratch.0, &functions).unwrap()),
+            (6, 3)
+        );
         fixture::assert_tree(&scratch.0, &fixture::data().join("hidclass"));
     }
 }

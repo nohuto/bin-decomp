@@ -145,6 +145,14 @@ pub(super) fn binary(
     candidates: &[Candidate],
     strict_hash: bool,
 ) -> Result<Option<Binary>> {
+    let builds: Vec<[u16; 3]> = candidates
+        .iter()
+        .filter_map(|candidate| candidate.version.map(Version::build))
+        .collect();
+    let same_build = |path: &Path| -> Result<bool> {
+        Ok(pe::version(path)?.is_some_and(|version| builds.contains(&version.build())))
+    };
+    let mut fallback: Option<(PathBuf, Option<Part>)> = None;
     for candidate in candidates {
         let destination = layout.binary(file, candidate.version, &candidate.sha256, true);
         let verified = |path| Binary {
@@ -156,53 +164,45 @@ pub(super) fn binary(
         if destination.exists() {
             return Ok(Some(verified(destination)));
         }
-        for url in binary_urls(file, candidate) {
-            if let Some(part) = fetch(agent, &url, &destination)?
-                && part.sha256 == candidate.sha256
-            {
-                part.keep(&destination)?;
-                return Ok(Some(verified(destination)));
+        let unverified = layout.binary(file, candidate.version, &candidate.sha256, false);
+        if !strict_hash && unverified.exists() {
+            if fallback.is_none() && same_build(&unverified)? {
+                fallback = Some((unverified, None));
             }
-        }
-    }
-    if strict_hash {
-        return Ok(None);
-    }
-    let builds: Vec<[u16; 3]> = candidates
-        .iter()
-        .filter_map(|candidate| candidate.version.map(Version::build))
-        .collect();
-    for candidate in candidates {
-        let destination = layout.binary(file, candidate.version, &candidate.sha256, false);
-        let unverified = |path: PathBuf, sha256| -> Result<Binary> {
-            let version = pe::version(&path)?;
-            Ok(Binary {
-                path,
-                sha256,
-                version,
-                verified: false,
-            })
-        };
-        if destination.exists() {
-            let sha256 = hash_copy(&mut File::open(&destination)?, &mut io::sink())?;
-            return unverified(destination, sha256).map(Some);
+            continue;
         }
         for url in binary_urls(file, candidate) {
             let Some(part) = fetch(agent, &url, &destination)? else {
                 continue;
             };
-            let version = pe::version(part.path())?;
-            if version
-                .is_some_and(|version| !builds.is_empty() && !builds.contains(&version.build()))
-            {
-                break;
+            if part.sha256 == candidate.sha256 {
+                part.keep(&destination)?;
+                return Ok(Some(verified(destination)));
             }
-            let sha256 = part.sha256.clone();
-            part.keep(&destination)?;
-            return unverified(destination, sha256).map(Some);
+            if !strict_hash && fallback.is_none() && same_build(part.path())? {
+                fallback = Some((unverified.clone(), Some(part)));
+            }
         }
     }
-    Ok(None)
+    let Some((path, part)) = fallback else {
+        return Ok(None);
+    };
+    let sha256 = match part {
+        Some(part) => {
+            let sha256 = part.sha256.clone();
+            let folder = path.parent().unwrap_or(&path);
+            fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+            part.keep(&path)?;
+            sha256
+        }
+        None => hash_copy(&mut File::open(&path)?, &mut io::sink())?,
+    };
+    Ok(Some(Binary {
+        version: pe::version(&path)?,
+        path,
+        sha256,
+        verified: false,
+    }))
 }
 
 pub(crate) fn archive(url: &str, sha256: Option<&str>, folder: &Path) -> Result<()> {

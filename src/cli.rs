@@ -7,7 +7,7 @@ const IDAT: &str = r"C:\Program Files\IDA Professional 9.0\idat.exe";
 const KITS: &str = r"C:\Program Files (x86)\Windows Kits\10";
 
 #[derive(Debug, Parser)]
-#[command(version, about)]
+#[command(version)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,

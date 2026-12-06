@@ -1,7 +1,7 @@
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
@@ -27,15 +27,14 @@ struct Build {
 }
 
 pub(crate) fn run(til: &Til) -> Result<()> {
-    if !til.idat.is_file() {
-        bail!("{} does not exist, pass --idat", til.idat.display());
-    }
+    ida::check(&til.idat)?;
     let layout = Layout::new(&til.output_root, SystemTime::now())?;
-    let (include, kit) = newest_kit(&til.kits)?;
+    let kits =
+        path::absolute(&til.kits).with_context(|| format!("resolving {}", til.kits.display()))?;
+    let (include, kit) = newest_kit(&kits)?;
     let mut templates = String::new();
     for name in ["km-header.tpl", "km-init.tpl"] {
-        let path = til
-            .kits
+        let path = kits
             .join("bin")
             .join(&kit)
             .join(r"WppConfig\Rev1")
@@ -94,16 +93,18 @@ pub(crate) fn run(til: &Til) -> Result<()> {
     let log = layout.til_log();
     let output = layout.tils();
     fs::create_dir_all(&output).with_context(|| format!("creating {}", output.display()))?;
+    let km = format!("{KM}{}", wpp_declarations(&templates)?);
+    let builds = serde_json::to_string(&builds)?;
     let job = ida::Job {
         idat: &til.idat,
         input: ida::Input::Empty,
         script: ida::TIL,
         files: vec![
-            ("user/cfg/idaclang.cfg", "CLANG_LOG_AST = YES\n".to_owned()),
-            ("phnt.h", PHNT_HEADER.to_owned()),
-            ("km.h", format!("{KM}{}", wpp_declarations(&templates)?)),
-            ("um.h", UM.to_owned()),
-            ("builds.json", serde_json::to_string(&builds)?),
+            ("user/cfg/idaclang.cfg", "CLANG_LOG_AST = YES\n"),
+            ("phnt.h", PHNT_HEADER),
+            ("km.h", &km),
+            ("um.h", UM),
+            ("builds.json", &builds),
         ],
         env: vec![
             ("BIN_DECOMP_BUILDS", folder.join("builds.json").into()),

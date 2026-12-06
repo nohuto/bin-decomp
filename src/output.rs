@@ -4,12 +4,24 @@ pub(crate) mod pseudocode;
 pub(crate) mod summary;
 pub(crate) mod types;
 
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+
+fn fresh(folder: &Path) -> Result<()> {
+    if folder.exists() {
+        fs::remove_dir_all(folder).with_context(|| format!("clearing {}", folder.display()))?;
+    }
+    fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))
+}
+
 #[cfg(test)]
 mod fixture {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use crate::ida::records::{self, Function, Global, Record};
+    use crate::ida::records::{self, Function, Global};
 
     pub(super) struct Scratch(pub(super) PathBuf);
 
@@ -30,15 +42,7 @@ mod fixture {
     }
 
     pub(super) fn stream() -> (Vec<Function>, Vec<Global>) {
-        let mut functions = Vec::new();
-        let mut globals = Vec::new();
-        for record in records::read(&data().join("hidclass.jsonl")).unwrap() {
-            match record {
-                Record::Function(function) => functions.push(function),
-                Record::Global(global) => globals.push(global),
-            }
-        }
-        (functions, globals)
+        records::read(&data().join("hidclass.jsonl")).unwrap()
     }
 
     pub(super) fn assert_tree(actual: &Path, expected: &Path) {

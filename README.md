@@ -15,7 +15,24 @@ cargo build --release
 
 ## CL
 
-`til` needs IDA, the Windows Kits with SDK & WDK headers, MSVC build tools
+```powershell
+$ .\bin-decomp --help
+Usage: bin-decomp.exe <COMMAND>
+
+Commands:
+  download
+  decompile
+  globals
+  types
+  til
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+```
+
+`til` needs IDA, Windows Kits with SDK & WDK headers & MSVC build tools.
 
 ## Output Repos
 

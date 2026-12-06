@@ -23,16 +23,15 @@ def relations(eas: list[int]) -> tuple[dict[int, set[int]], dict[int, set[int]]]
     callees: dict[int, set[int]] = {ea: set() for ea in eas}
     for ea in eas:
         for item in idautils.FuncItems(ea):
-            if not ida_idp.is_call_insn(item):
-                continue
+            call = ida_idp.is_call_insn(item)
             for target in idautils.CodeRefsFrom(item, 0):
                 callee = ida_funcs.get_func(target)
-                if callee:
+                # a jump to the start of another function is a tail call
+                if callee and (call or target == callee.start_ea != ea):
                     callees[ea].add(callee.start_ea)
-        for source in idautils.CodeRefsTo(ea, 0):
-            caller = ida_funcs.get_func(source)
-            if caller:
-                callers[ea].add(caller.start_ea)
+    for ea, targets in callees.items():
+        for target in targets & callers.keys():
+            callers[target].add(ea)
     return callers, callees
 
 

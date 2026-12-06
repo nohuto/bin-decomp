@@ -31,7 +31,7 @@ pub(crate) struct Job<'a> {
     pub(crate) idat: &'a Path,
     pub(crate) input: Input<'a>,
     pub(crate) script: &'static str,
-    pub(crate) files: Vec<(&'static str, String)>,
+    pub(crate) files: Vec<(&'static str, &'a str)>,
     pub(crate) env: Vec<(&'static str, OsString)>,
     pub(crate) folder: PathBuf,
     pub(crate) log: PathBuf,
@@ -46,6 +46,13 @@ impl Drop for Folder {
     }
 }
 
+pub(crate) fn check(idat: &Path) -> Result<()> {
+    if !idat.is_file() {
+        bail!("{} does not exist, pass --idat", idat.display());
+    }
+    Ok(())
+}
+
 pub(crate) fn run<T>(job: &Job, collect: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let folder = Folder(job.folder.clone());
     for path in [
@@ -57,7 +64,7 @@ pub(crate) fn run<T>(job: &Job, collect: impl FnOnce(&Path) -> Result<T>) -> Res
     }
     for (name, text) in [("script.py", job.script)]
         .into_iter()
-        .chain(job.files.iter().map(|(name, text)| (*name, text.as_str())))
+        .chain(job.files.iter().copied())
     {
         let path = folder.0.join(name);
         fs::create_dir_all(path.parent().unwrap_or(&folder.0))
