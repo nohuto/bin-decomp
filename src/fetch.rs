@@ -6,6 +6,7 @@ mod release;
 mod winbindex;
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -16,7 +17,7 @@ use crate::output::summary::Row;
 use winbindex::{Candidate, Index};
 
 pub(crate) use download::{Binary, archive};
-pub(crate) use pe::Version;
+pub(crate) use pe::{Mode, Version, mode};
 pub(crate) use release::Release;
 
 pub(crate) type Fetched = (Row, Option<Downloaded>);
@@ -25,6 +26,7 @@ pub(crate) struct Downloaded {
     pub(crate) file: String,
     pub(crate) release: Release,
     pub(crate) binary: Binary,
+    pub(crate) pdb: PathBuf,
 }
 
 pub(crate) fn stage(fetch: &Fetch, layout: &Layout) -> Result<Option<Vec<Fetched>>> {
@@ -82,7 +84,7 @@ pub(crate) fn stage(fetch: &Fetch, layout: &Layout) -> Result<Option<Vec<Fetched
                 Ok(Some(binary)) => {
                     let row = row.downloaded(&binary);
                     match pdb::fetch(&agent, layout, &binary.path) {
-                        Ok(_) => {
+                        Ok(pdb) => {
                             let file = (*file).to_owned();
                             (
                                 row,
@@ -90,6 +92,7 @@ pub(crate) fn stage(fetch: &Fetch, layout: &Layout) -> Result<Option<Vec<Fetched
                                     file,
                                     release: *release,
                                     binary,
+                                    pdb,
                                 }),
                             )
                         }

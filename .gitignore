@@ -1,3 +1,4 @@
 /target
 /.venv
 /tests/data/*.actual.tsv
+__pycache__/

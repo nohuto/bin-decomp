@@ -1,5 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
 
 use crate::fetch::{Release, Version};
 
@@ -9,11 +11,12 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
-    pub(crate) fn new(root: &Path, started: SystemTime) -> Self {
-        Self {
-            root: root.to_owned(),
+    pub(crate) fn new(root: &Path, started: SystemTime) -> Result<Self> {
+        let root = path::absolute(root).with_context(|| format!("resolving {}", root.display()))?;
+        Ok(Self {
             run: root.join("runs").join(stamp(started)),
-        }
+            root,
+        })
     }
 
     pub(crate) fn binary(
@@ -47,7 +50,7 @@ impl Layout {
     }
 
     pub(crate) fn til(&self, name: &str) -> PathBuf {
-        self.tils().join(name)
+        self.tils().join(format!("{name}.til"))
     }
 
     pub(crate) fn phnt(&self, commit: &str) -> PathBuf {
@@ -70,6 +73,24 @@ impl Layout {
             .join("pseudocode")
             .join(release.to_string())
             .join(file)
+    }
+
+    pub(crate) fn globals(&self, release: Release, file: &str) -> PathBuf {
+        self.root
+            .join("globals")
+            .join(release.to_string())
+            .join(file)
+    }
+
+    pub(crate) fn types(&self, release: Release, file: &str) -> PathBuf {
+        self.root
+            .join("type-layouts")
+            .join(release.to_string())
+            .join(file)
+    }
+
+    pub(crate) fn tool(&self, name: &str) -> PathBuf {
+        self.root.join("cache").join("tools").join(name)
     }
 
     pub(crate) fn summary(&self) -> PathBuf {
@@ -135,43 +156,62 @@ mod tests {
     #[test]
     fn cache_paths() {
         let layout = Layout::new(
-            Path::new("out"),
+            Path::new(r"C:\out"),
             UNIX_EPOCH + Duration::from_secs(1_796_471_130),
-        );
+        )
+        .unwrap();
         let sha = "10e05ee4726dab03bd5b05bd7973af37a0bcd9050d731881a633b98c6d2aa36c";
         assert_eq!(
             layout.binary("hidclass.sys", Version::parse("10.0.10586.0"), sha, true),
-            Path::new(r"out\cache\binaries\hidclass.sys\10.0.10586.0_10e05ee4726d\hidclass.sys")
+            Path::new(r"C:\out\cache\binaries\hidclass.sys\10.0.10586.0_10e05ee4726d\hidclass.sys")
         );
         assert_eq!(
             layout.binary("hidclass.sys", None, sha, false),
             Path::new(
-                r"out\cache\binaries\hidclass.sys\unknown_10e05ee4726d_unverified\hidclass.sys"
+                r"C:\out\cache\binaries\hidclass.sys\unknown_10e05ee4726d_unverified\hidclass.sys"
             )
         );
         assert_eq!(
             layout.pdb("hidclass.pdb", "1A2B3C4D5E6F708192A3B4C5D6E7F8091"),
             Path::new(
-                r"out\cache\symbols\hidclass.pdb\1A2B3C4D5E6F708192A3B4C5D6E7F8091\hidclass.pdb"
+                r"C:\out\cache\symbols\hidclass.pdb\1A2B3C4D5E6F708192A3B4C5D6E7F8091\hidclass.pdb"
             )
         );
         let release = Release::from_selector("23H2").unwrap();
         assert_eq!(
             layout.pseudocode(release, "hidclass.sys"),
-            Path::new(r"out\pseudocode\11-23H2\hidclass.sys")
+            Path::new(r"C:\out\pseudocode\11-23H2\hidclass.sys")
+        );
+        assert_eq!(
+            layout.globals(release, "hidclass.sys"),
+            Path::new(r"C:\out\globals\11-23H2\hidclass.sys")
+        );
+        assert_eq!(
+            layout.types(release, "hidclass.sys"),
+            Path::new(r"C:\out\type-layouts\11-23H2\hidclass.sys")
+        );
+        assert_eq!(
+            layout.tool("pdbripper-2.03"),
+            Path::new(r"C:\out\cache\tools\pdbripper-2.03")
         );
         assert_eq!(
             layout.summary(),
-            Path::new(r"out\runs\20261205-114530\summary.csv")
+            Path::new(r"C:\out\runs\20261205-114530\summary.csv")
         );
         assert_eq!(
             layout.ida_log("hidclass.sys", release),
-            Path::new(r"out\runs\20261205-114530\ida\hidclass.sys_11-23H2.log")
+            Path::new(r"C:\out\runs\20261205-114530\ida\hidclass.sys_11-23H2.log")
         );
         assert_eq!(
             layout.job("hidclass.sys", sha),
-            Path::new(r"out\runs\20261205-114530\jobs\hidclass.sys_10e05ee4726d")
+            Path::new(r"C:\out\runs\20261205-114530\jobs\hidclass.sys_10e05ee4726d")
         );
-        assert_eq!(layout.til("phnt.til"), Path::new(r"out\cache\til\phnt.til"));
+        assert_eq!(layout.til("phnt"), Path::new(r"C:\out\cache\til\phnt.til"));
+    }
+
+    #[test]
+    fn relative_root_becomes_absolute() {
+        let layout = Layout::new(Path::new("out"), UNIX_EPOCH).unwrap();
+        assert!(layout.summary().is_absolute());
     }
 }

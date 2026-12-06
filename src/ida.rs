@@ -11,7 +11,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 pub(crate) const EXPORT: &str = include_str!("ida/export.py");
+pub(crate) const EXPORT_MODULES: [(&str, &str); 3] = [
+    ("constants.py", include_str!("ida/constants.py")),
+    ("functions.py", include_str!("ida/functions.py")),
+    ("type_setup.py", include_str!("ida/type_setup.py")),
+];
 pub(crate) const TIL: &str = include_str!("ida/til.py");
+pub(crate) const PHNT_TIL: &str = "phnt";
+pub(crate) const KERNEL_TIL: &str = "wdk_km";
+pub(crate) const USER_TIL: &str = "sdk_um";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub(crate) enum Input<'a> {

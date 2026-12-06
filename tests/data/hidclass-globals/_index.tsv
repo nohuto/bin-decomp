@@ -1,0 +1,6 @@
+name	rva	section	file
+HidPdoWmiGuidList	0x23000	.rdata	HidPdoWmiGuidList.cpp
+WPP_e5f99db4f53d33f226ca95ed700793b5_Traceguids	0x231A0	.rdata	WPP_e5f99db4f53d33f226ca95ed700793b5_Traceguids.cpp
+DEVPKEY_Device_Service	0x23350	.rdata	DEVPKEY_Device_Service.cpp
+WNF_PO_INPUT_SUPPRESS_NOTIFICATION_EX	0x25C90	.rdata	WNF_PO_INPUT_SUPPRESS_NOTIFICATION_EX.cpp
+?_tlgEvent@?2??TraceLoggingRevisionMismatch@@9@9	0x25F58	.rdata	`TraceLoggingRevisionMismatch'.`3'._tlgEvent.cpp

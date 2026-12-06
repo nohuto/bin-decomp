@@ -40,7 +40,7 @@ impl Release {
         };
         match release {
             Some(release) => Ok(release),
-            None => bail!("{text} is not a release such as 24H2, 10-1809 or 11-22H2"),
+            None => bail!("{text} isnt a release such as 24H2, 10-1809 or 11-22H2"),
         }
     }
 
@@ -133,7 +133,7 @@ mod tests {
         );
         check_selector(
             "all",
-            Err("all is not a release such as 24H2, 10-1809 or 11-22H2"),
+            Err("all isnt a release such as 24H2, 10-1809 or 11-22H2"),
         );
     }
 

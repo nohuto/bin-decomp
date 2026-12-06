@@ -4,6 +4,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use object::Object;
+use object::pe::IMAGE_SUBSYSTEM_NATIVE;
+use object::read::pe::{ImageNtHeaders, ImageOptionalHeader, PeFile64};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version([u16; 4]);
@@ -70,6 +72,30 @@ pub(super) fn version(path: &Path) -> Result<Option<Version>> {
     Ok(fixed_file_version(&data))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Kernel,
+    User,
+}
+
+pub(crate) fn mode(path: &Path) -> Result<Mode> {
+    let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let file = PeFile64::parse(&*data).with_context(|| format!("parsing {}", path.display()))?;
+    let native = file.nt_headers().optional_header().subsystem() == IMAGE_SUBSYSTEM_NATIVE;
+    // smss and csrss are native but user mode, they import ntdll
+    let libraries = file
+        .import_libraries()?
+        .collect::<object::Result<Vec<_>>>()?;
+    let ntdll = libraries
+        .iter()
+        .any(|library| library.name().eq_ignore_ascii_case(b"ntdll.dll"));
+    Ok(if native && !ntdll {
+        Mode::Kernel
+    } else {
+        Mode::User
+    })
+}
+
 fn fixed_file_version(data: &[u8]) -> Option<Version> {
     let key: Vec<u8> = "VS_VERSION_INFO\0"
         .encode_utf16()
@@ -100,7 +126,7 @@ fn fixed_file_version(data: &[u8]) -> Option<Version> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Version, fixed_file_version, pdb_id};
+    use super::{Mode, Version, fixed_file_version, mode, pdb_id};
 
     #[track_caller]
     fn check_version(text: &str, expected: Option<&str>) {
@@ -154,5 +180,20 @@ mod tests {
         );
         assert!(id.guid_age.len() >= 33, "{}", id.guid_age);
         assert!(id.guid_age.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn modes_of_system_binaries() {
+        let system =
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        for (file, expected) in [
+            ("ntoskrnl.exe", Mode::Kernel),
+            ("drivers\\ntfs.sys", Mode::Kernel),
+            ("smss.exe", Mode::User),
+            ("ntdll.dll", Mode::User),
+            ("kernel32.dll", Mode::User),
+        ] {
+            assert_eq!(mode(&system.join(file)).unwrap(), expected, "{file}");
+        }
     }
 }

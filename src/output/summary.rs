@@ -1,6 +1,7 @@
 use std::fmt;
 use std::fs;
 use std::path::Path;
+use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 
@@ -23,6 +24,8 @@ pub(crate) struct Row {
     sha256: String,
     functions: String,
     failed: String,
+    globals: String,
+    types: String,
     seconds: String,
 }
 
@@ -37,6 +40,8 @@ impl Row {
             sha256: String::new(),
             functions: String::new(),
             failed: String::new(),
+            globals: String::new(),
+            types: String::new(),
             seconds: String::new(),
         }
     }
@@ -55,9 +60,23 @@ impl Row {
         self
     }
 
-    pub(crate) fn decompiled(mut self, functions: usize, failed: usize, seconds: u64) -> Self {
+    pub(crate) fn functions(mut self, functions: usize, failed: usize) -> Self {
         self.functions = functions.to_string();
         self.failed = failed.to_string();
+        self
+    }
+
+    pub(crate) fn globals(mut self, globals: usize) -> Self {
+        self.globals = globals.to_string();
+        self
+    }
+
+    pub(crate) fn types(mut self, types: usize) -> Self {
+        self.types = types.to_string();
+        self
+    }
+
+    pub(crate) fn seconds(mut self, seconds: u64) -> Self {
         self.seconds = seconds.to_string();
         self
     }
@@ -70,8 +89,9 @@ impl Row {
 }
 
 pub(crate) fn write(path: &Path, rows: &[Row]) -> Result<()> {
-    let mut csv =
-        String::from("binary,release,status,reason,version,sha256,functions,failed,seconds\n");
+    let mut csv = String::from(
+        "binary,release,status,reason,version,sha256,functions,failed,globals,types,seconds\n",
+    );
     for row in rows {
         let status = match row.status {
             Status::Ok => "ok",
@@ -87,6 +107,8 @@ pub(crate) fn write(path: &Path, rows: &[Row]) -> Result<()> {
             &row.sha256,
             &row.functions,
             &row.failed,
+            &row.globals,
+            &row.types,
             &row.seconds,
         ];
         csv.push_str(&fields.map(field).join(","));
@@ -109,6 +131,14 @@ pub(crate) fn print(rows: &[Row], path: &Path) {
         count(Status::Failed),
         path.display()
     );
+}
+
+pub(crate) fn exit_code(rows: &[Row]) -> ExitCode {
+    if rows.iter().any(|row| row.status == Status::Failed) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 fn field(value: &str) -> String {

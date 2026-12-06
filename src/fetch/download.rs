@@ -124,7 +124,6 @@ impl Part {
                 self.path = PathBuf::new();
                 Ok(())
             }
-            // another job stored the same file first
             Err(_) if destination.exists() => Ok(()),
             Err(error) => Err(error).with_context(|| format!("storing {}", destination.display())),
         }
@@ -206,12 +205,17 @@ pub(super) fn binary(
     Ok(None)
 }
 
-pub(crate) fn archive(url: &str, folder: &Path) -> Result<()> {
+pub(crate) fn archive(url: &str, sha256: Option<&str>, folder: &Path) -> Result<()> {
     let archive = folder.with_extension("zip");
-    match fetch(&agent(), url, &archive)? {
-        Some(part) => part.keep(&archive)?,
-        None => bail!("{url} is gone"),
+    let Some(part) = fetch(&agent(), url, &archive)? else {
+        bail!("{url} is gone");
+    };
+    if let Some(expected) = sha256
+        && part.sha256 != expected
+    {
+        bail!("{url} has sha256 {}, expected {expected}", part.sha256);
     }
+    part.keep(&archive)?;
     unpack(&archive, folder)?;
     fs::remove_file(&archive).with_context(|| format!("removing {}", archive.display()))
 }

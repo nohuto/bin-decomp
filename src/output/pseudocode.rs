@@ -22,7 +22,7 @@ pub(crate) fn write(folder: &Path, functions: &[Function]) -> Result<Written> {
             .iter()
             .map(|function| (function.name.as_str(), function.demangled.as_deref())),
     );
-    let mut index = String::from("name\trva\tsection\tfile\n");
+    let mut index = String::from("name\trva\tsection\tfile\tinstruction_hash\n");
     let mut failed = 0;
     let mut rows: Vec<(&Function, &String)> = functions.iter().zip(&stems).collect();
     rows.sort_by_key(|(function, _)| function.rva);
@@ -33,8 +33,8 @@ pub(crate) fn write(folder: &Path, functions: &[Function]) -> Result<Written> {
         fs::write(&path, text(function)).with_context(|| format!("writing {}", path.display()))?;
         let _ = writeln!(
             index,
-            "{}\t0x{:X}\t{}\t{file}",
-            function.name, function.rva, function.section
+            "{}\t0x{:X}\t{}\t{file}\t{}",
+            function.name, function.rva, function.section, function.instruction_hash
         );
     }
     let path = folder.join("_index.tsv");
@@ -88,19 +88,9 @@ fn text(function: &Function) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
+    use super::super::fixture;
     use super::{text, write};
-    use crate::ida::records::{self, Body, Function, Record};
-
-    struct Scratch(PathBuf);
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::ida::records::{Body, Function};
 
     fn function(callers: &[&str], body: Body) -> Function {
         Function {
@@ -116,6 +106,7 @@ mod tests {
             ]
             .map(str::to_owned)
             .to_vec(),
+            instruction_hash: "0123456789abcdef".to_owned(),
             body,
         }
     }
@@ -147,34 +138,10 @@ mod tests {
 
     #[test]
     fn real_stream_writes_the_expected_tree() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests")
-            .join("data");
-        let functions: Vec<Function> = records::read(&data.join("hidclass.jsonl"))
-            .unwrap()
-            .into_iter()
-            .map(|Record::Function(function)| function)
-            .collect();
-        let scratch =
-            Scratch(std::env::temp_dir().join(format!("bin-decomp-test-{}", std::process::id())));
+        let (functions, _) = fixture::stream();
+        let scratch = fixture::Scratch::new("pseudocode");
         let written = write(&scratch.0, &functions).unwrap();
         assert_eq!((written.functions, written.failed), (6, 3));
-        let expected = data.join("hidclass");
-        let mut names: Vec<_> = fs::read_dir(&expected)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        let mut actual: Vec<_> = fs::read_dir(&scratch.0)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        names.sort();
-        actual.sort();
-        assert_eq!(actual, names);
-        for name in names {
-            let left = fs::read_to_string(scratch.0.join(&name)).unwrap();
-            let right = fs::read_to_string(expected.join(&name)).unwrap();
-            assert_eq!(left, right, "{}", name.to_string_lossy());
-        }
+        fixture::assert_tree(&scratch.0, &fixture::data().join("hidclass"));
     }
 }

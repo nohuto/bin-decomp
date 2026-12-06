@@ -144,7 +144,6 @@ impl FileInfo {
         else {
             return Vec::new();
         };
-        // symbol server key holds the mapped image size, guessed page by page down from the largest
         std::iter::successors(Some(largest), |size| size.checked_sub(PAGE))
             .take_while(|size| *size > address)
             .collect()

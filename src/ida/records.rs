@@ -9,6 +9,7 @@ use serde::Deserialize;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Record {
     Function(Function),
+    Global(Global),
 }
 
 #[derive(Debug, Deserialize)]
@@ -19,7 +20,27 @@ pub(crate) struct Function {
     pub(crate) section: String,
     pub(crate) callers: Vec<String>,
     pub(crate) callees: Vec<String>,
+    pub(crate) instruction_hash: String,
     pub(crate) body: Body,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
+pub(crate) struct Global {
+    pub(crate) name: String,
+    pub(crate) demangled: Option<String>,
+    pub(crate) identifier: String,
+    pub(crate) rva: u64,
+    pub(crate) section: String,
+    pub(crate) declaration: String,
+    pub(crate) type_text: String,
+    pub(crate) size: u64,
+    pub(crate) scalar: bool,
+    pub(crate) floating: bool,
+    pub(crate) signed: bool,
+    pub(crate) pointer: bool,
+    pub(crate) file_offset: Option<u64>,
+    pub(crate) file_size: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,8 +73,8 @@ mod tests {
     #[test]
     fn records_from_the_script() {
         let lines = [
-            r#"{"kind": "function", "name": "?ReadEntries@SC_GPT@@QEAAJXZ", "demangled": "SC_GPT::ReadEntries", "rva": 4096, "section": ".text", "callers": [], "callees": ["memset"], "body": {"pseudocode": "void f()\n{\n}\n"}}"#,
-            r#"{"kind": "function", "name": "WPP_RECORDER_SF_", "demangled": null, "rva": 8192, "section": "PAGE", "callers": ["a"], "callees": [], "body": {"failure": {"reason": "call analysis failed", "disassembly": ["ret"]}}}"#,
+            r#"{"kind": "function", "name": "?ReadEntries@SC_GPT@@QEAAJXZ", "demangled": "SC_GPT::ReadEntries", "rva": 4096, "section": ".text", "callers": [], "callees": ["memset"], "instruction_hash": "0123456789abcdef", "body": {"pseudocode": "void f()\n{\n}\n"}}"#,
+            r#"{"kind": "function", "name": "WPP_RECORDER_SF_", "demangled": null, "rva": 8192, "section": "PAGE", "callers": ["a"], "callees": [], "instruction_hash": "fedcba9876543210", "body": {"failure": {"reason": "call analysis failed", "disassembly": ["ret"]}}}"#,
         ];
         let records: Vec<Record> = lines
             .iter()

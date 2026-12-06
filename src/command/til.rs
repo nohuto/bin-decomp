@@ -23,13 +23,14 @@ struct Build {
     name: &'static str,
     source: &'static str,
     argv: String,
+    headers: Vec<PathBuf>,
 }
 
 pub(crate) fn run(til: &Til) -> Result<()> {
     if !til.idat.is_file() {
         bail!("{} does not exist, pass --idat", til.idat.display());
     }
-    let layout = Layout::new(&til.output_root, SystemTime::now());
+    let layout = Layout::new(&til.output_root, SystemTime::now())?;
     let (include, kit) = newest_kit(&til.kits)?;
     let mut templates = String::new();
     for name in ["km-header.tpl", "km-init.tpl"] {
@@ -63,25 +64,29 @@ pub(crate) fn run(til: &Til) -> Result<()> {
         include.join("shared"),
     );
     let sdk: [&Path; 4] = [&msvc, &ucrt, &um, &shared];
+    let ntstatus = shared.join("ntstatus.h");
     let builds = [
         Build {
-            name: "phnt",
+            name: ida::PHNT_TIL,
             source: "phnt.h",
             // phnt headers first, the SDK has its own ntgdi.h whose private types stop idaclang
             argv: format!("{user}{}{}", system(&[&phnt]), system(&sdk)),
+            headers: vec![ntstatus.clone()],
         },
         Build {
-            name: "wdk_km",
+            name: ida::KERNEL_TIL,
             source: "km.h",
             argv: format!(
                 "{common} -D_KERNEL_MODE=1 -DPOOL_NX_OPTIN=1{}",
                 system(&[&include.join(r"km\crt"), &include.join("km"), &shared])
             ),
+            headers: vec![ntstatus, include.join(r"km\wdm.h")],
         },
         Build {
-            name: "sdk_um",
+            name: ida::USER_TIL,
             source: "um.h",
             argv: format!("{user}{}", system(&sdk)),
+            headers: Vec::new(),
         },
     ];
 
@@ -94,7 +99,6 @@ pub(crate) fn run(til: &Til) -> Result<()> {
         input: ida::Input::Empty,
         script: ida::TIL,
         files: vec![
-            // idaclang writes the ast to the log only with this setting, til.py reads the prototypes there
             ("user/cfg/idaclang.cfg", "CLANG_LOG_AST = YES\n".to_owned()),
             ("phnt.h", PHNT_HEADER.to_owned()),
             ("km.h", format!("{KM}{}", wpp_declarations(&templates)?)),
@@ -178,7 +182,6 @@ fn msvc() -> Result<(PathBuf, String)> {
     let Some((parts, path)) = newest else {
         bail!("no MSVC toolset in {}", tools.display());
     };
-    // toolset 14.x ships compiler 19.x
     Ok((
         path.join("include"),
         format!("19.{}", parts.get(1).copied().unwrap_or(0)),
@@ -190,7 +193,7 @@ fn phnt(layout: &Layout) -> Result<PathBuf> {
     let headers = folder.join(format!("phnt-{PHNT}"));
     if !headers.join("phnt.h").is_file() {
         let url = format!("https://codeload.github.com/winsiderss/phnt/zip/{PHNT}");
-        fetch::archive(&url, &folder)?;
+        fetch::archive(&url, None, &folder)?;
     }
     if !headers.join("phnt.h").is_file() {
         bail!("{} has no phnt.h", headers.display());
