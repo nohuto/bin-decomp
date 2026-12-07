@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 
 import ida_bytes
 import ida_funcs
+import ida_gdl
 import ida_ida
 import ida_idp
 import ida_nalt
@@ -16,6 +17,8 @@ POSITION = {"cx": 1, "dx": 2, "r8": 3, "r9": 4}
 POSITION |= {f"xmm{index}": index + 1 for index in range(4)}
 STACK = 0x20
 REACH = 32
+REGISTERS = frozenset(range(1, 5))
+ZEROING = {"xor", "sub", "pxor", "xorps", "xorpd", "vpxor", "vxorps", "vxorpd"}
 
 type Prototypes = dict[int, tuple[ida_typeinf.tinfo_t | None, ida_typeinf.tinfo_t]]
 
@@ -140,25 +143,94 @@ def argument(details: ida_typeinf.func_type_data_t) -> None:
     details.push_back(extra)
 
 
+def accepted(target: int) -> int:
+    tif = ida_typeinf.tinfo_t()
+    details = ida_typeinf.func_type_data_t()
+    if not ida_nalt.get_tinfo(tif, target):
+        return len(REGISTERS)
+    if tif.is_ptr():
+        tif = tif.get_pointed_object()
+    if not tif.get_func_details(details) or details.is_vararg_cc():
+        return len(REGISTERS)
+    return min(len(REGISTERS), len(details))
+
+
 class Widening:
     def __init__(self) -> None:
         self.prototypes: Prototypes = {}
         self.callers: dict[int, set[int]] = {}
+        self.slots: set[int] = set()
         self.x64 = (
             ida_idp.ph_get_id() == ida_idp.PLFM_386
             and ida_ida.inf_is_64bit()
             and ida_ida.inf_get_filetype() == ida_ida.f_PE
         )
+        for index in range(ida_nalt.get_import_module_qty()):
+            ida_nalt.enum_import_names(index, lambda ea, *_: self.slots.add(ea) or True)
 
     def imports(self) -> int:
-        slots: list[int] = []
-        for index in range(ida_nalt.get_import_module_qty()):
-            ida_nalt.enum_import_names(index, lambda ea, *_: slots.append(ea) or True)
         return sum(
             self.widen(slot, call_sites(idautils.DataRefsTo(slot)), True)
-            for slot in slots
+            for slot in sorted(self.slots)
             if not ida_nalt.get_tinfo(ida_typeinf.tinfo_t(), slot)
         )
+
+    def passed(self, ea: int, insn: ida_ua.insn_t, mnemonic: str) -> int:
+        call = ida_idp.is_call_insn(insn)
+        if mnemonic == "syscall":
+            return len(REGISTERS)
+        if not call and not mnemonic.startswith("jmp"):
+            return 0
+        op = insn.ops[0]
+        if op.type == ida_ua.o_near:
+            inside = ida_funcs.func_contains(ida_funcs.get_func(ea), op.addr)
+            return 0 if inside and not call else accepted(op.addr)
+        if op.type == ida_ua.o_mem and op.addr in self.slots:
+            return accepted(op.addr)
+        if call or ida_nalt.get_switch_info(ea):
+            return 0
+        return len(REGISTERS)
+
+    def scan(self, block: ida_gdl.BasicBlock, done: set[int]) -> set[int]:
+        found: set[int] = set()
+        ea = block.start_ea
+        while ea < block.end_ea and (insn := decoded(ea)):
+            mnemonic = insn.get_canon_mnem()
+            items = list(operands(ea, insn))
+            zeroing = mnemonic in ZEROING and len({text for *_, text in items}) == 1
+            targets: set[int] = set()
+            for index, op, text in items:
+                if not zeroing and read(insn, op, index):
+                    found |= positions(text) - done
+                if written(insn, op, index) and op.type == ida_ua.o_reg:
+                    targets |= positions(text)
+            found |= set(range(1, self.passed(ea, insn, mnemonic) + 1)) - done
+            done |= REGISTERS if ida_idp.is_call_insn(insn) else targets
+            ea = idc.next_head(ea, block.end_ea)
+        return found
+
+    def consumed(self, ea: int) -> int:
+        function = ida_funcs.get_func(ea)
+        if function is None or len(list(idautils.FuncItems(ea))) <= 2:
+            return len(REGISTERS)
+        blocks = list(ida_gdl.FlowChart(function, flags=ida_gdl.FC_PREDS))
+        exits = {block.id: set(REGISTERS) for block in blocks}
+        found: set[int] = set()
+        changed = True
+        while changed:
+            changed, found = False, set()
+            for block in blocks:
+                done = (
+                    set()
+                    if block.start_ea == function.start_ea
+                    else set.intersection(
+                        set(REGISTERS), *(exits[pred.id] for pred in block.preds())
+                    )
+                )
+                found |= self.scan(block, done)
+                if done != exits[block.id]:
+                    exits[block.id], changed = done, True
+        return max(found, default=0)
 
     def function(self, ea: int) -> bool:
         return self.widen(ea, call_sites(idautils.CodeRefsTo(ea, 0)), False)
@@ -177,6 +249,10 @@ class Widening:
             details.rettype = ida_typeinf.tinfo_t(ida_typeinf.BT_INT64)
             details.cc = ida_typeinf.CM_CC_FASTCALL
         counts = sorted(site_arguments(site) for site in sites)
+        if not pointer and counts[-1] > derived:
+            limit = self.consumed(ea)
+            if limit < len(REGISTERS):
+                counts = [min(count, limit) for count in counts]
         fixed = max(derived, counts[len(counts) // 2])
         variadic = sum(count > fixed for count in counts) >= max(2, len(counts) // 10)
         if fixed == derived and not variadic:
