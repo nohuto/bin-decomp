@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 
 pub(crate) const EXPORT: &str = include_str!("ida/export.py");
-pub(crate) const EXPORT_MODULES: [(&str, &str); 3] = [
+pub(crate) const EXPORT_MODULES: [(&str, &str); 4] = [
+    ("arguments.py", include_str!("ida/arguments.py")),
     ("constants.py", include_str!("ida/constants.py")),
     ("functions.py", include_str!("ida/functions.py")),
     ("type_setup.py", include_str!("ida/type_setup.py")),

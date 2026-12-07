@@ -13,7 +13,6 @@ winlogon.exe
 twinui.dll
 TabSvc.dll
 diagtrack.dll
-nvlddmkm.sys
 csrss.exe
 cimwin32.dll
 smss.exe

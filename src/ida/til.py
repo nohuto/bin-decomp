@@ -1,3 +1,4 @@
+import functools
 import json
 import os
 import re
@@ -13,6 +14,21 @@ BUILDS = os.environ["BIN_DECOMP_BUILDS"]
 OUTPUT = os.environ["BIN_DECOMP_OUTPUT"]
 LOG = os.environ["BIN_DECOMP_LOG"]
 AST = re.compile(r"kind=(\w+)\(\d+\) name=(\S*) type=(.*?)\(\d+\) sizeof=")
+TYPEDEF = re.compile(
+    r"IDACLANG: typedef\s+(.+?):(\d+) kind=TypedefDecl\(\d+\) name=(\S+) "
+    r".*? actual=(?:(\w+) \*)?.*?\(\d+\)\s*$"
+)
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+ANNOTATION = re.compile(r"\b_\w*\s*\(")
+FUNCTION_POINTER = re.compile(r"\(\s*(?:\w+\s+)*\*+\s*(\w+)\s*\)\s*\(")
+IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+QUALIFIER = re.compile(
+    r"IN|OUT|OPTIONAL|CONST|UNALIGNED|POINTER_64|FAR|NEAR|const|volatile|struct|union"
+    r"|enum|_[A-Z]\w*_|__(?!int\d)\w+"
+)
+KEYWORD = re.compile(
+    r"signed|unsigned|void|char|short|int|long|float|double|wchar_t|_Bool|__int\d+"
+)
 DEFINE = re.compile(r"^\s*#\s*define\s+([A-Z_][A-Z0-9_]*)\s", re.MULTILINE)
 VALUES = "bin_decomp_values"
 
@@ -245,6 +261,118 @@ def logged_functions(start: int) -> dict[str, tuple[str, list[tuple[str, str]]]]
     return functions
 
 
+def logged_typedefs(start: int) -> dict[str, tuple[str, int, str | None]]:
+    typedefs: dict[str, tuple[str, int, str | None]] = {}
+    with open(LOG, encoding="utf-8", errors="replace") as log:
+        log.seek(start)
+        for line in log:
+            match = TYPEDEF.search(line)
+            if match:
+                path, number, name, pointee = match.groups()
+                typedefs.setdefault(name, (path, int(number), pointee))
+    return typedefs
+
+
+def closing(text: str, opening: int) -> int:
+    depth = 0
+    for index in range(opening, len(text)):
+        depth += text[index] == "("
+        depth -= text[index] == ")"
+        if depth == 0:
+            return index
+    return -1
+
+
+def split_parameters(text: str) -> list[str]:
+    parts, depth, last = [], 0, 0
+    for index, char in enumerate(text):
+        depth += char in "(["
+        depth -= char in ")]"
+        if char == "," and depth == 0:
+            parts.append(text[last:index].strip())
+            last = index + 1
+    parts.append(text[last:].strip())
+    return parts[:-1] if parts[-1] == "..." else parts
+
+
+def parameter_name(text: str, til: ida_typeinf.til_t) -> str:
+    pointer = FUNCTION_POINTER.search(text)
+    if pointer:
+        return pointer.group(1)
+    while match := ANNOTATION.search(text):
+        end = closing(text, match.end() - 1)
+        text = text[: match.start()] + " " + (text[end + 1 :] if end >= 0 else "")
+    words = [
+        word
+        for word in IDENTIFIER.findall(re.sub(r"\[[^\]]*\]", " ", text))
+        if not QUALIFIER.fullmatch(word)
+    ]
+    if (
+        len(words) < 2
+        or KEYWORD.fullmatch(words[-1])
+        or ida_typeinf.tinfo_t().get_named_type(til, words[-1])
+    ):
+        return ""
+    return words[-1]
+
+
+@functools.cache
+def header_lines(path: str) -> list[str]:
+    with open(path, encoding="utf-8", errors="replace") as header:
+        return header.read().split("\n")
+
+
+def declared_names(
+    path: str, line: int, name: str, til: ida_typeinf.til_t
+) -> list[str]:
+    if not os.path.isfile(path):
+        return []
+    text = COMMENT.sub(" ", "\n".join(header_lines(path)[line - 1 : line + 80]))
+    depth = 0
+    for index, char in enumerate(text):
+        depth += char == "("
+        depth -= char == ")"
+        if char == ";" and depth == 0:
+            text = text[:index]
+            break
+    match = re.search(rf"\b{re.escape(name)}\b\s*\)?\s*\(", text)
+    end = closing(text, match.end() - 1) if match else -1
+    if end < 0 or "#" in text[match.end() : end]:
+        return []
+    parts = split_parameters(text[match.end() : end])
+    return [parameter_name(part, til) for part in parts]
+
+
+def name_parameters(til: ida_typeinf.til_t, start: int) -> int:
+    named = 0
+    typedefs = logged_typedefs(start)
+    for name, (_, _, pointee) in typedefs.items():
+        tif = ida_typeinf.tinfo_t()
+        if not tif.get_named_type(til, name):
+            continue
+        pointer = tif.is_funcptr()
+        function = tif.get_pointed_object() if pointer else tif
+        details = ida_typeinf.func_type_data_t()
+        if not function.is_func() or (pointer and function.get_type_name()):
+            continue
+        source = pointee if pointer and pointee in typedefs else name
+        path, line, _ = typedefs[source]
+        names = declared_names(path, line, source, til)
+        if not any(names) or not function.get_func_details(details):
+            continue
+        if len(names) != len(details):
+            continue
+        for argument, parameter in zip(details, names, strict=True):
+            argument.name = parameter
+        rebuilt = ida_typeinf.tinfo_t()
+        rebuilt.create_func(details)
+        if pointer:
+            rebuilt.create_ptr(ida_typeinf.tinfo_t(rebuilt))
+        replaced = rebuilt.set_named_type(til, name, ida_typeinf.NTF_REPLACE)
+        named += replaced == ida_typeinf.TERR_OK
+    return named
+
+
 def constant_names(headers: list[str]) -> dict[str, list[str]]:
     scanned: list[str] = []
     for path in headers:
@@ -374,12 +502,13 @@ def build(
         if (
             parsed is None
             or not tif.is_func()
-            or tif.set_symbol_type(til, function, ida_typeinf.NTF_SYMU)
+            or tif.set_symbol_type(til, function, ida_typeinf.NTF_SYMM)
             != ida_typeinf.TERR_OK
         ):
             failed += 1
             continue
         made += 1
+    typedefs = name_parameters(til, start)
     constants = build_constants(til, groups) if groups else 0
     shadowed = f", {drop_shadowed(til, base)} types left to {base}" if base else ""
     ida_typeinf.compact_til(til)
@@ -387,7 +516,8 @@ def build(
         raise RuntimeError(f"cannot store {name}.til in {OUTPUT}")
     ida_kernwin.msg(
         f"bin-decomp til {name}: {made} prototypes, {failed} skipped, "
-        f"{constants} constants, {errors} clang errors{shadowed}\n"
+        f"{typedefs} function typedefs named, {constants} constants, "
+        f"{errors} clang errors{shadowed}\n"
     )
 
 
