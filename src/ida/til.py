@@ -311,7 +311,43 @@ def build_constants(til: ida_typeinf.til_t, names: dict[str, list[str]]) -> int:
     return built
 
 
-def build(name: str, source: str, argv: str, headers: list[str]) -> None:
+def members(tif: ida_typeinf.tinfo_t) -> int | None:
+    if tif.is_enum():
+        details = ida_typeinf.enum_type_data_t()
+        return len(details) if tif.get_enum_details(details) else 0
+    if tif.is_udt():
+        details = ida_typeinf.udt_type_data_t()
+        return len(details) if tif.get_udt_details(details) else 0
+    return None
+
+
+def drop_shadowed(til: ida_typeinf.til_t, base: str) -> int:
+    below = ida_typeinf.load_til(os.path.join(OUTPUT, f"{base}.til"))
+    if below is None:
+        raise RuntimeError(f"cannot load {base}.til from {OUTPUT}")
+    flags = ida_typeinf.PRTYPE_MULTI | ida_typeinf.PRTYPE_TYPE | ida_typeinf.PRTYPE_DEF
+    dropped = []
+    name = ida_typeinf.first_named_type(til, ida_typeinf.NTF_TYPE)
+    while name:
+        own, other = ida_typeinf.tinfo_t(), ida_typeinf.tinfo_t()
+        if (
+            own.get_named_type(til, name)
+            and other.get_named_type(below, name)
+            and other.get_size() != ida_typeinf.BADSIZE
+            and own._print(name, flags) != other._print(name, flags)
+        ):
+            mine, theirs = members(own), members(other)
+            if mine is None or theirs is None or theirs >= mine:
+                dropped.append(name)
+        name = ida_typeinf.next_named_type(til, name, ida_typeinf.NTF_TYPE)
+    for name in dropped:
+        ida_typeinf.del_named_type(til, name, ida_typeinf.NTF_TYPE)
+    return len(dropped)
+
+
+def build(
+    name: str, source: str, argv: str, headers: list[str], base: str | None
+) -> None:
     groups = constant_names(headers) if headers else None
     if groups:
         source = with_values(source, groups)
@@ -345,12 +381,13 @@ def build(name: str, source: str, argv: str, headers: list[str]) -> None:
             continue
         made += 1
     constants = build_constants(til, groups) if groups else 0
+    shadowed = f", {drop_shadowed(til, base)} types left to {base}" if base else ""
     ida_typeinf.compact_til(til)
     if not ida_typeinf.store_til(til, None, os.path.join(OUTPUT, f"{name}.til")):
         raise RuntimeError(f"cannot store {name}.til in {OUTPUT}")
     ida_kernwin.msg(
         f"bin-decomp til {name}: {made} prototypes, {failed} skipped, "
-        f"{constants} constants, {errors} clang errors\n"
+        f"{constants} constants, {errors} clang errors{shadowed}\n"
     )
 
 
@@ -358,7 +395,13 @@ def main() -> None:
     ida_typeinf.set_compiler_id(ida_typeinf.COMP_MS)
     with open(BUILDS, encoding="utf-8") as builds:
         for entry in json.load(builds):
-            build(entry["name"], entry["source"], entry["argv"], entry["headers"])
+            build(
+                entry["name"],
+                entry["source"],
+                entry["argv"],
+                entry["headers"],
+                entry["base"],
+            )
 
 
 if __name__ == "__main__":

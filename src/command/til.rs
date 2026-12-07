@@ -24,6 +24,7 @@ struct Build {
     source: &'static str,
     argv: String,
     headers: Vec<PathBuf>,
+    base: Option<&'static str>,
 }
 
 pub(crate) fn run(til: &Til) -> Result<()> {
@@ -71,6 +72,7 @@ pub(crate) fn run(til: &Til) -> Result<()> {
             // phnt headers first, the SDK has its own ntgdi.h whose private types stop idaclang
             argv: format!("{user}{}{}", system(&[&phnt]), system(&sdk)),
             headers: vec![ntstatus.clone()],
+            base: None,
         },
         Build {
             name: ida::KERNEL_TIL,
@@ -80,12 +82,14 @@ pub(crate) fn run(til: &Til) -> Result<()> {
                 system(&[&include.join(r"km\crt"), &include.join("km"), &shared])
             ),
             headers: vec![ntstatus, include.join(r"km\wdm.h")],
+            base: None,
         },
         Build {
             name: ida::USER_TIL,
             source: "um.h",
             argv: format!("{user}{}", system(&sdk)),
             headers: Vec::new(),
+            base: Some(ida::PHNT_TIL),
         },
     ];
 

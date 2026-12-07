@@ -1,5 +1,4 @@
 #include <windows.h>
-#include <winternl.h>
 #include <winioctl.h>
 #include <shlwapi.h>
 #include <pathcch.h>

@@ -1,6 +1,6 @@
 # bin-decomp
 
-I currently use it to mass download Windows binaries and export their pseudocode, globals, type layouts (e.g. for [diffing](https://noverse.dev/diff/), or for references in my [docs](https://noverse.dev/docs/win-config/s)).
+I currently use it to mass download Windows binaries and export their pseudocode, globals, type layouts (e.g. for [diffing](https://noverse.dev/diff/), or for references in my [docs](https://noverse.dev/docs/win-config/)).
 
 - Downloads binaries listed `binaries.txt` for the chosen releases from the MS symbol server (found through [Winbindex](https://winbindex.m417z.com/)), with its PDB
 - Decompiles functions with IDA into its own C file, with callers/callees
@@ -36,6 +36,6 @@ Options:
 
 ## Output Repos
 
-- [pseudocode](https://github.com/nohuto/decompiled-pseudocode)
-- [type-layouts](https://github.com/nohuto/type-layouts)
-- [globals](https://github.com/nohuto/globals)
+- [pseudocode](https://github.com/nohuto/pseudocode) - one C file per function, decompiled with the PDB symbols + PHNT + WDK (KM)/SDK (UM) type library, the binary folders `_index.tsv` has its RVA, section etc.
+- [type-layouts](https://github.com/nohuto/type-layouts) - PDBRipper output of each PDB, type the PDB repeats with the same layout is written once, a different layout with the same name gets a numbered file (e.g. `_KPRCB_2.cpp`)
+- [globals](https://github.com/nohuto/globals) - one file per data symbol from the PDB, with the type IDA has for that address (from the PDB, otherwise IDAs guess) and the init value read from the binarys bytes, RVA & section in `_index.tsv`
