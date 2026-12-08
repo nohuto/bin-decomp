@@ -1,3 +1,4 @@
+import bisect
 import os
 
 import ida_auto
@@ -17,8 +18,8 @@ SHARED_USER_DATA = {"kernel": 0xFFFFF78000000000, "user": 0x7FFE0000}[
 
 
 def run() -> str:
-    load_tils()
     pdb_names = dict(idautils.Names())
+    load_tils()
     pdb_types = stored_types(pdb_names)
     ida_auto.auto_wait()
     restored = restore_names(pdb_names, pdb_types)
@@ -59,6 +60,7 @@ def restore_names(names: dict[int, str], types: dict[int, ida_typeinf.tinfo_t]) 
             and ida_bytes.is_data(ida_bytes.get_flags(head))
         ):
             covered.setdefault(head, []).append((ea, name))
+    starts = sorted(names)
     restored = 0
     for head, lost in covered.items():
         ida_bytes.del_items(head, ida_bytes.DELIT_SIMPLE, ida_bytes.get_item_size(head))
@@ -67,8 +69,14 @@ def restore_names(names: dict[int, str], types: dict[int, ida_typeinf.tinfo_t]) 
                 ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK
             )
         for ea in [head, *(ea for ea, _ in lost)]:
-            if ea in types:
+            if ea not in types:
+                continue
+            index = bisect.bisect_right(starts, ea)
+            room = starts[index] - ea if index < len(starts) else idc.BADADDR
+            if types[ea].get_size() <= room:
                 ida_typeinf.apply_tinfo(ea, types[ea], ida_typeinf.TINFO_DEFINITE)
+            else:
+                ida_nalt.del_tinfo(ea)
     return restored
 
 
