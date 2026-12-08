@@ -1,7 +1,7 @@
 use std::{env, error::Error, fs, path::PathBuf};
 
 const COMPANY: &str = "Noverse";
-const COPYRIGHT: &str = "Copyright (C) 2026 Noverse (nohuto)";
+const COPYRIGHT: &str = "(C) 2026 nohuto";
 const RT_VERSION: u16 = 16;
 const LANGUAGE_EN_US: u16 = 0x0409;
 const CODEPAGE_UNICODE: u16 = 0x04B0;
