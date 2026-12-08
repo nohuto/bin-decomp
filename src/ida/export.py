@@ -55,7 +55,7 @@ def main() -> None:
     base = ida_nalt.get_imagebase()
     failed = retried = exported = 0
     with open(RECORDS, "w", encoding="utf-8", newline="\n") as records:
-        for ea, body, retry in functions.bodies(callees):
+        for ea, body, retry in functions.bodies(callees, callers):
             failed += "failure" in body
             retried += retry
             if "functions" not in EXPORT:

@@ -261,6 +261,29 @@ def logged_functions(start: int) -> dict[str, tuple[str, list[tuple[str, str]]]]
     return functions
 
 
+def store_variables(til: ida_typeinf.til_t, start: int) -> int:
+    variables: dict[str, str] = {}
+    with open(LOG, encoding="utf-8", errors="replace") as log:
+        log.seek(start)
+        for line in log:
+            match = AST.search(line)
+            if match and match.group(1) == "VarDecl":
+                variables.setdefault(match.group(2), match.group(3))
+    stored = 0
+    for variable, kind in variables.items():
+        tif = ida_typeinf.tinfo_t()
+        declaration = f"{declarator(kind, variable)};"
+        if (
+            ida_typeinf.parse_decl(tif, til, declaration, ida_typeinf.PT_SIL)
+            is not None
+            and not tif.is_func()
+            and tif.set_symbol_type(til, variable, ida_typeinf.NTF_SYMM)
+            == ida_typeinf.TERR_OK
+        ):
+            stored += 1
+    return stored
+
+
 def logged_typedefs(start: int) -> dict[str, tuple[str, int, str | None]]:
     typedefs: dict[str, tuple[str, int, str | None]] = {}
     with open(LOG, encoding="utf-8", errors="replace") as log:
@@ -508,6 +531,7 @@ def build(
             failed += 1
             continue
         made += 1
+    variables = store_variables(til, start)
     typedefs = name_parameters(til, start)
     constants = build_constants(til, groups) if groups else 0
     shadowed = f", {drop_shadowed(til, base)} types left to {base}" if base else ""
@@ -515,7 +539,8 @@ def build(
     if not ida_typeinf.store_til(til, None, os.path.join(OUTPUT, f"{name}.til")):
         raise RuntimeError(f"cannot store {name}.til in {OUTPUT}")
     ida_kernwin.msg(
-        f"bin-decomp til {name}: {made} prototypes, {failed} skipped, "
+        f"bin-decomp til {name}: {made} prototypes, {variables} variables, "
+        f"{failed} skipped, "
         f"{typedefs} function typedefs named, {constants} constants, "
         f"{errors} clang errors{shadowed}\n"
     )

@@ -2,6 +2,7 @@ import os
 
 import ida_auto
 import ida_bytes
+import ida_nalt
 import ida_name
 import ida_segment
 import ida_typeinf
@@ -18,8 +19,9 @@ SHARED_USER_DATA = {"kernel": 0xFFFFF78000000000, "user": 0x7FFE0000}[
 def run() -> str:
     load_tils()
     pdb_names = dict(idautils.Names())
+    pdb_types = stored_types(pdb_names)
     ida_auto.auto_wait()
-    restored = restore_names(pdb_names)
+    restored = restore_names(pdb_names, pdb_types)
     size = shared_user_data()
     wpp = type_wpp_control()
     ida_auto.auto_wait()
@@ -38,7 +40,16 @@ def load_tils() -> None:
             raise RuntimeError(f"cannot load {path}, add_til returned {result}")
 
 
-def restore_names(names: dict[int, str]) -> int:
+def stored_types(names: dict[int, str]) -> dict[int, ida_typeinf.tinfo_t]:
+    types = {}
+    for ea in names:
+        tif = ida_typeinf.tinfo_t()
+        if ida_nalt.get_tinfo(tif, ea):
+            types[ea] = tif
+    return types
+
+
+def restore_names(names: dict[int, str], types: dict[int, ida_typeinf.tinfo_t]) -> int:
     covered: dict[int, list[tuple[int, str]]] = {}
     for ea, name in names.items():
         head = ida_bytes.get_item_head(ea)
@@ -55,6 +66,9 @@ def restore_names(names: dict[int, str]) -> int:
             restored += ida_name.set_name(
                 ea, name, ida_name.SN_NOWARN | ida_name.SN_NOCHECK
             )
+        for ea in [head, *(ea for ea, _ in lost)]:
+            if ea in types:
+                ida_typeinf.apply_tinfo(ea, types[ea], ida_typeinf.TINFO_DEFINITE)
     return restored
 
 

@@ -33,17 +33,14 @@ pub(crate) fn run(til: &Til) -> Result<()> {
     let kits =
         path::absolute(&til.kits).with_context(|| format!("resolving {}", til.kits.display()))?;
     let (include, kit) = newest_kit(&kits)?;
-    let mut templates = String::new();
-    for name in ["km-header.tpl", "km-init.tpl"] {
-        let path = kits
-            .join("bin")
-            .join(&kit)
-            .join(r"WppConfig\Rev1")
-            .join(name);
-        let template = fs::read_to_string(&path)
-            .with_context(|| format!("reading the WDK trace template {}", path.display()))?;
-        templates.push_str(&template);
-    }
+    let templates = kits.join("bin").join(&kit).join(r"WppConfig\Rev1");
+    let template = |name: &str| -> Result<String> {
+        let path = templates.join(name);
+        fs::read_to_string(&path)
+            .with_context(|| format!("reading the WDK trace template {}", path.display()))
+    };
+    let kernel_trace = template("km-header.tpl")? + &template("km-init.tpl")?;
+    let user_trace = template("um-header.tpl")?;
     let (msvc, compatibility) = msvc()?;
     let phnt = phnt(&layout)?;
 
@@ -97,7 +94,8 @@ pub(crate) fn run(til: &Til) -> Result<()> {
     let log = layout.til_log();
     let output = layout.tils();
     fs::create_dir_all(&output).with_context(|| format!("creating {}", output.display()))?;
-    let km = format!("{KM}{}", wpp_declarations(&templates)?);
+    let km = format!("{KM}{}", wpp_declarations(&kernel_trace)?);
+    let um = format!("{UM}{}", wpp_user_declarations(&user_trace)?);
     let builds = serde_json::to_string(&builds)?;
     let job = ida::Job {
         idat: &til.idat,
@@ -107,7 +105,7 @@ pub(crate) fn run(til: &Til) -> Result<()> {
             ("user/cfg/idaclang.cfg", "CLANG_LOG_AST = YES\n"),
             ("phnt.h", PHNT_HEADER),
             ("km.h", &km),
-            ("um.h", UM),
+            ("um.h", &um),
             ("builds.json", &builds),
         ],
         env: vec![
@@ -206,18 +204,36 @@ fn phnt(layout: &Layout) -> Result<PathBuf> {
     Ok(headers)
 }
 
+fn template_block(template: &str, start: &str, end: &str) -> Result<String> {
+    let from = template
+        .find(start)
+        .with_context(|| format!("the WDK trace template lacks {start}"))?;
+    let to = template[from..]
+        .find(end)
+        .map(|offset| from + offset + end.len())
+        .with_context(|| format!("the WDK trace template lacks {end}"))?;
+    Ok(template[from..to].to_owned())
+}
+
+fn wpp_user_declarations(template: &str) -> Result<String> {
+    let template = template.replace("\r\n", "\n");
+    let block = |start: &str, end: &str| template_block(&template, start, end);
+    Ok(format!(
+        "\n{}\n{}\n",
+        block(
+            "typedef struct _WPP_WIN2K_CONTROL_BLOCK",
+            "} WPP_WIN2K_CONTROL_BLOCK, *PWPP_WIN2K_CONTROL_BLOCK;"
+        )?,
+        block(
+            "typedef struct _WPP_TRACE_CONTROL_BLOCK",
+            "} WPP_TRACE_CONTROL_BLOCK, *PWPP_TRACE_CONTROL_BLOCK;"
+        )?,
+    ))
+}
+
 fn wpp_declarations(template: &str) -> Result<String> {
     let template = template.replace("\r\n", "\n");
-    let block = |start: &str, end: &str| -> Result<String> {
-        let from = template
-            .find(start)
-            .with_context(|| format!("the WDK trace template lacks {start}"))?;
-        let to = template[from..]
-            .find(end)
-            .map(|offset| from + offset + end.len())
-            .with_context(|| format!("the WDK trace template lacks {end}"))?;
-        Ok(template[from..to].to_owned())
-    };
+    let block = |start: &str, end: &str| template_block(&template, start, end);
     Ok(format!(
         "\n#define ENABLE_WPP_RECORDER 1\n#define WPP_CB_TYPE void\n{}\n{}\n{}\n{}\n{}\n{}\n",
         block("NTSTATUS\nWppAutoLogTrace(", ");")?,
@@ -234,7 +250,23 @@ fn wpp_declarations(template: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::wpp_declarations;
+    use super::{wpp_declarations, wpp_user_declarations};
+
+    #[test]
+    fn user_trace_declarations_come_from_the_template() {
+        let template = "x\r\ntypedef struct _WPP_WIN2K_CONTROL_BLOCK {\r\n    ULONG Flags;\r\n\
+                        } WPP_WIN2K_CONTROL_BLOCK, *PWPP_WIN2K_CONTROL_BLOCK;\r\ny\r\n\
+                        typedef struct _WPP_TRACE_CONTROL_BLOCK\r\n{\r\n    UCHAR Level;\r\n\
+                        } WPP_TRACE_CONTROL_BLOCK, *PWPP_TRACE_CONTROL_BLOCK;\r\nz";
+        assert_eq!(
+            wpp_user_declarations(template).unwrap(),
+            "\ntypedef struct _WPP_WIN2K_CONTROL_BLOCK {\n    ULONG Flags;\n\
+             } WPP_WIN2K_CONTROL_BLOCK, *PWPP_WIN2K_CONTROL_BLOCK;\n\
+             typedef struct _WPP_TRACE_CONTROL_BLOCK\n{\n    UCHAR Level;\n\
+             } WPP_TRACE_CONTROL_BLOCK, *PWPP_TRACE_CONTROL_BLOCK;\n"
+        );
+        assert!(wpp_user_declarations("nothing").is_err());
+    }
 
     #[test]
     fn trace_declarations_come_from_the_template() {
