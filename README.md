@@ -7,7 +7,7 @@ I currently use it to mass download Windows binaries and export their pseudocode
 - Downloads binaries listed `binaries.txt` for the chosen releases from the MS symbol server (found through [Winbindex](https://winbindex.m417z.com/)), with its PDB
 - Decompiles functions with IDA into its own C file, with callers/callees, with some additional changes for improved readability
 - Exports named globals with their init values and type layouts from the PDBs ([PDBRipper](https://github.com/horsicq/PDBRipper))
-- Builds the PHNT, WDK and SDK type libraries it decompiles with (`til`), with their types, prototypes and variables
+- Builds the [PHNT](https://github.com/winsiderss/phnt), WDK and SDK type libraries it decompiles with (`til`)
 
 ## Build
 
